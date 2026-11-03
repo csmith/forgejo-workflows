@@ -26,4 +26,5 @@ jobs:
       - name: Build
         uses: https://git.yak-wall.ts.net/public/actions/dockerbuild@master
         with:
+          dockerfile: ${{ inputs.dockerfile }}
           platforms: ${{ inputs.platforms }}

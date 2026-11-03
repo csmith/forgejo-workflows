@@ -54,6 +54,7 @@ jobs:
       - name: Build container
         uses: https://git.yak-wall.ts.net/public/actions/dockerbuild@master
         with:
+          dockerfile: ${{ inputs.dockerfile }}
           platforms: ${{ inputs.platforms }}
 
       - name: Push to forgejo 

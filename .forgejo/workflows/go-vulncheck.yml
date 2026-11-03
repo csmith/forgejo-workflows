@@ -26,13 +26,12 @@ on:
 
 jobs:
   vulncheck:
-    runs-on: docker 
+    runs-on: docker
+    container:
+      image: git.yak-wall.ts.net/containers/go-ci:dev
     steps:
       - name: Checkout
         uses: https://git.yak-wall.ts.net/public/actions/checkout@master
-
-      - name: Install Go
-        uses: https://git.yak-wall.ts.net/public/actions/setupgo@master 
 
       - name: Install extra packages
         if: inputs.apt_packages != ''
@@ -46,7 +45,7 @@ jobs:
         run: |
           cd "src/${INPUTS_DIRECTORY}" || exit 1;
           [ -n "${INPUTS_ENV_VARS}" ] && export ${INPUTS_ENV_VARS};
-          go run golang.org/x/vuln/cmd/govulncheck@latest -- "${INPUTS_PACKAGE}"
+          govulncheck "${INPUTS_PACKAGE}"
         env:
           INPUTS_DIRECTORY: ${{ inputs.directory }}
           INPUTS_PACKAGE: ${{inputs.package}}

@@ -30,13 +30,12 @@ on:
 
 jobs:
   build:
-    runs-on: docker 
+    runs-on: docker
+    container:
+      image: git.yak-wall.ts.net/containers/go-ci:dev
     steps:
       - name: Checkout
         uses: https://git.yak-wall.ts.net/public/actions/checkout@master
-
-      - name: Install Go
-        uses: https://git.yak-wall.ts.net/public/actions/setupgo@master
 
       - name: Install extra packages
         if: inputs.apt_packages != ''

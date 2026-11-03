@@ -19,6 +19,11 @@ on:
         required: false
         type: string
         default: ''
+      platforms:
+        required: false
+        type: string
+        default: 'linux/amd64'
+        description: Comma-separated list of platforms to build for
 
 jobs:
   docker:
@@ -48,6 +53,8 @@ jobs:
 
       - name: Build container
         uses: https://git.yak-wall.ts.net/public/actions/dockerbuild@master
+        with:
+          platforms: ${{ inputs.platforms }}
 
       - name: Push to forgejo 
         uses: https://git.yak-wall.ts.net/public/actions/dockerpush@master

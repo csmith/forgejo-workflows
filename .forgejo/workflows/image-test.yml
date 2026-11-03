@@ -10,6 +10,11 @@ on:
         required: false
         type: string
         default: 'Dockerfile'
+      platforms:
+        required: false
+        type: string
+        default: 'linux/amd64'
+        description: Comma-separated list of platforms to build for
 
 jobs:
   docker:
@@ -20,3 +25,5 @@ jobs:
 
       - name: Build
         uses: https://git.yak-wall.ts.net/public/actions/dockerbuild@master
+        with:
+          platforms: ${{ inputs.platforms }}

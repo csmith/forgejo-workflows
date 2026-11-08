@@ -33,6 +33,9 @@ jobs:
     runs-on: docker
     container:
       image: git.yak-wall.ts.net/containers/go-ci:dev
+      volumes:
+        - ci-go-mod:/root/go/pkg/mod
+        - ci-go-build:/root/.cache/go-build
     steps:
       - name: Checkout
         uses: https://git.yak-wall.ts.net/public/actions/checkout@master

@@ -93,3 +93,48 @@ Then add the repository to `/etc/pacman.conf`:
 SigLevel = Required
 Server = https://git.yak-wall.ts.net/api/packages/packages/arch/main/$arch
 ```
+
+## iOS apps
+
+`ios-app.yml` builds the calling repository's [xtool](https://github.com/xtool-org/xtool)
+project in the `swift-ci` image, signs it for ad-hoc distribution, and publishes
+it to the `packages` org's generic registry, named after the repository. Call it
+on pushes to master and on version tags:
+
+```yaml
+name: build ios app
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - v*
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  app:
+    uses: meta/workflows/.forgejo/workflows/ios-app.yml@master
+    runs-on: docker
+    secrets: inherit
+```
+
+The `directory` input gives the xtool project's path within the repository, and
+defaults to `.`.
+
+Signing needs these Actions secrets:
+
+- `IOS_DISTRIBUTION_P12`: the distribution certificate and key as a `.p12`, base64-encoded;
+- `IOS_DISTRIBUTION_PASSWORD`: the `.p12`'s password;
+- `IOS_ADHOC_PROFILE`: the ad-hoc provisioning profile, base64-encoded.
+
+Encode the files with `base64 -w0`.
+
+A `v1.2.3` tag publishes version `1.2.3`, and a push to master publishes `dev`,
+replacing the previous dev build. Each version has the signed `.ipa` and a
+`manifest.plist` for installing over the air, at
+`https://git.yak-wall.ts.net/api/packages/packages/generic/<repo>/<version>/`. The job's output ends with the
+`itms-services://` link to open on the device. The manifest takes the app's
+title, bundle ID and version from its `Info.plist`.

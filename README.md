@@ -5,3 +5,91 @@ They're not intended to be generally useful, but might be handy as a reference.
 
 They use some of my own actions (`public/actions` in the workflows), which are
 mirrored to GitHub in my [actions](https://github.com/csmith/actions) repo.
+
+## Arch packages
+
+`arch-package.yml` builds the calling repository's `PKGBUILD` in an Arch Linux
+container and publishes the package(s) to the `main` group of the `packages`
+org's Arch registry. Call it on pushes to master and on version tags:
+
+```yaml
+name: build arch package
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - v*
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  package:
+    uses: meta/workflows/.forgejo/workflows/arch-package.yml@master
+    runs-on: docker
+    secrets: inherit
+```
+
+The `pkgbuild` input gives the PKGBUILD's path within the repository, and
+defaults to `PKGBUILD`.
+
+The PKGBUILD builds from the checked-out repository rather than downloading
+anything: leave `source` empty and work in `$startdir` (the PKGBUILD's
+directory). Its `pkgver()` must derive the version from git, so that every build
+is newer than the last: `<last tag without v>.r<commits since>.g<hash>`, or
+`0.r<commit count>.g<hash>` before the first tag. Set `arch` to `x86_64`, or
+`any` if nothing is compiled. Dependencies in `depends` and `makedepends` are
+installed from the Arch repositories before building.
+
+A minimal Go example:
+
+```bash
+pkgname=hello
+pkgver=0
+pkgrel=1
+pkgdesc='Says hello'
+arch=('x86_64')
+url='https://git.yak-wall.ts.net/chris/hello'
+license=('MIT')
+makedepends=('git' 'go')
+
+pkgver() {
+  cd "$startdir"
+  if tag=$(git describe --long --tags --abbrev=7 2>/dev/null); then
+    sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' <<< "$tag"
+  else
+    printf '0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+build() {
+  cd "$startdir"
+  export CGO_ENABLED=0 GOFLAGS='-trimpath -mod=readonly -modcacherw'
+  go build -o "$srcdir/hello" .
+}
+
+package() {
+  install -Dm755 "$srcdir/hello" "$pkgdir/usr/bin/hello"
+}
+```
+
+Add `src/`, `pkg/` and `*.pkg.tar.*` to `.gitignore` so local `makepkg` runs
+don't leave untracked files.
+
+To install the packages, trust the registry's signing key:
+
+```bash
+curl -o forgejo.gpg https://git.yak-wall.ts.net/api/packages/packages/arch/repository.key
+sudo pacman-key --add forgejo.gpg
+sudo pacman-key --lsign-key 'packages@noreply.git.yak-wall.ts.net'
+```
+
+Then add the repository to `/etc/pacman.conf`:
+
+```ini
+[packages.main.git.yak-wall.ts.net]
+SigLevel = Required
+Server = https://git.yak-wall.ts.net/api/packages/packages/arch/main/$arch
+```

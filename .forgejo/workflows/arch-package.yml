@@ -1,0 +1,66 @@
+name: Build and publish Arch package
+
+permissions:
+  contents: read
+  packages: write
+
+on:
+  workflow_call:
+    inputs:
+      pkgbuild:
+        required: false
+        type: string
+        default: 'PKGBUILD'
+        description: Path to the PKGBUILD relative to the checked-out repository
+
+jobs:
+  package:
+    runs-on: docker
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Checkout
+        uses: https://git.yak-wall.ts.net/public/actions/checkout@master
+        with:
+          # pkgver() needs the full history and tags for git describe.
+          fetch-tags: 'true'
+
+      - name: Prepare build user
+        run: |
+          pacman -Syu --noconfirm --needed git
+          useradd --create-home builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          echo 'OPTIONS+=(!debug)' > /etc/makepkg.conf.d/nodebug.conf
+          mkdir packages
+          chown -R builder: src packages
+
+      - name: Build package
+        run: |
+          output="${PWD}/packages"
+          cd "src/$(dirname "${INPUTS_PKGBUILD}")" || exit 1
+          sudo -u builder PKGDEST="${output}" makepkg --syncdeps --noconfirm -p "$(basename "${INPUTS_PKGBUILD}")"
+        env:
+          INPUTS_PKGBUILD: ${{ inputs.pkgbuild }}
+
+      - name: Publish to forgejo
+        run: |
+          shopt -s nullglob
+          files=(packages/*.pkg.tar.zst)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No packages were built" >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            echo "Publishing ${file}"
+            status=$(curl --silent --show-error --output response.txt --write-out '%{http_code}' \
+              --user "chris:${TOKEN}" --header 'Content-Type: application/octet-stream' \
+              --upload-file "${file}" \
+              https://git.yak-wall.ts.net/api/packages/packages/arch/main)
+            case "${status}" in
+              2*) ;;
+              409) echo "${file} is already published" ;;
+              *) echo "Publishing ${file} failed with HTTP ${status}:" >&2; cat response.txt >&2; exit 1 ;;
+            esac
+          done
+        env:
+          TOKEN: ${{ secrets.PACKAGE_REGISTRY_TOKEN }}

@@ -37,6 +37,44 @@ jobs:
         env:
           INPUTS_DIRECTORY: ${{ inputs.directory }}
 
+      - name: Compile app icon
+        run: |
+          assets="${GITHUB_WORKSPACE}/src/${INPUTS_DIRECTORY}/Assets.xcassets"
+          if [ ! -d "${assets}/AppIcon.appiconset" ]; then
+            echo "No Assets.xcassets/AppIcon.appiconset, skipping"
+            exit 0
+          fi
+          work=$(mktemp -d)
+          trap 'rm -rf "${work}"' EXIT
+          cd "${work}" || exit 1
+          unzip -qW "${GITHUB_WORKSPACE}/unsigned.ipa" 'Payload/*.app/Info.plist'
+          shopt -s nullglob
+          plists=(Payload/*.app/Info.plist)
+          if [ ${#plists[@]} -ne 1 ]; then
+            echo "Expected one app Info.plist in the IPA, found ${#plists[@]}" >&2
+            exit 1
+          fi
+          plist=${plists[0]}
+          app=$(dirname "${plist}")
+          actool "${assets}" --compile "${app}" --platform iphoneos \
+            --target-device iphone \
+            --minimum-deployment-target "$(plutil -extract MinimumOSVersion raw -o - "${plist}")" \
+            --app-icon AppIcon --output-partial-info-plist partial.plist
+          # Swift's plutil can't list the root's keys, so wrap the partial
+          # plist in a dictionary to list them.
+          plutil -create xml1 wrapped.plist
+          plutil -insert partial -xml "$(cat partial.plist)" wrapped.plist
+          keys=$(plutil -extract partial raw -o - wrapped.plist)
+          while IFS= read -r key; do
+            plutil -replace "${key}" -xml "$(plutil -extract "${key}" xml1 -o - partial.plist)" "${plist}"
+          done <<< "${keys}"
+          if plutil -type CFBundleIconFile "${plist}" > /dev/null 2>&1; then
+            plutil -remove CFBundleIconFile "${plist}"
+          fi
+          zip -qr "${GITHUB_WORKSPACE}/unsigned.ipa" Payload
+        env:
+          INPUTS_DIRECTORY: ${{ inputs.directory }}
+
       - name: Set build number
         run: |
           work=$(mktemp -d)

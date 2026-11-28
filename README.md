@@ -141,6 +141,11 @@ dev build; other refs aren't published. Each version has the signed `.ipa` and a
 `itms-services://` link to open on the device. The manifest takes the app's
 title, bundle ID and version from its `Info.plist`.
 
+If the xtool project directory has an `Assets.xcassets` with an
+`AppIcon.appiconset`, it's compiled with `actool` for iPhone and the app's
+minimum iOS version, and the compiled icon replaces xtool's `iconPath` icon.
+This allows dark and tinted variants, which xtool can't build.
+
 Every build sets the app's `CFBundleVersion` to the workflow's run number, so
 each build is numbered higher than the last. `CFBundleShortVersionString` is
 left as the project sets it.

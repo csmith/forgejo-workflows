@@ -140,3 +140,7 @@ dev build; other refs aren't published. Each version has the signed `.ipa` and a
 `https://git.yak-wall.ts.net/api/packages/packages/generic/<repo>/<version>/`. The job's output ends with the
 `itms-services://` link to open on the device. The manifest takes the app's
 title, bundle ID and version from its `Info.plist`.
+
+Every build sets the app's `CFBundleVersion` to the workflow's run number, so
+each build is numbered higher than the last. `CFBundleShortVersionString` is
+left as the project sets it.

@@ -37,6 +37,21 @@ jobs:
         env:
           INPUTS_DIRECTORY: ${{ inputs.directory }}
 
+      - name: Set build number
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "${work}"' EXIT
+          cd "${work}" || exit 1
+          unzip -qW "${GITHUB_WORKSPACE}/unsigned.ipa" 'Payload/*.app/Info.plist'
+          shopt -s nullglob
+          plists=(Payload/*.app/Info.plist)
+          if [ ${#plists[@]} -ne 1 ]; then
+            echo "Expected one app Info.plist in the IPA, found ${#plists[@]}" >&2
+            exit 1
+          fi
+          plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER}" "${plists[0]}"
+          zip -q "${GITHUB_WORKSPACE}/unsigned.ipa" "${plists[0]}"
+
       - name: Sign IPA
         id: sign
         run: |

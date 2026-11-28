@@ -38,97 +38,25 @@ jobs:
           INPUTS_DIRECTORY: ${{ inputs.directory }}
 
       - name: Sign IPA
+        id: sign
         run: |
+          ipa="${GITHUB_REPOSITORY#*/}.ipa"
           secrets=$(mktemp -d)
           trap 'rm -rf "${secrets}"' EXIT
           base64 -d <<< "${P12}" > "${secrets}/distribution.p12"
           base64 -d <<< "${PROFILE}" > "${secrets}/adhoc.mobileprovision"
           zsign -k "${secrets}/distribution.p12" -p "${CERT_PASSWORD}" \
-            -m "${secrets}/adhoc.mobileprovision" -o signed.ipa unsigned.ipa
+            -m "${secrets}/adhoc.mobileprovision" -o "${ipa}" unsigned.ipa
+          echo "ipa=${ipa}" >> "${GITHUB_OUTPUT}"
         env:
           P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
           CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           PROFILE: ${{ secrets.IOS_ADHOC_PROFILE }}
 
       - name: Publish to forgejo
-        run: |
-          case "${GITHUB_REF}" in
-            refs/tags/v*) version="${GITHUB_REF#refs/tags/v}" ;;
-            refs/heads/master) version=dev ;;
-            *) echo "Only master and v* tags are published"; exit 0 ;;
-          esac
-
-          unzip -p signed.ipa 'Payload/*.app/Info.plist' > Info.plist
-          info() { plutil -extract "$1" raw Info.plist; }
-          xml() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<< "$1"; }
-          bundle_id=$(info CFBundleIdentifier)
-          app_version=$(info CFBundleShortVersionString)
-          title=$(info CFBundleDisplayName || info CFBundleName)
-
-          name="${GITHUB_REPOSITORY#*/}"
-          base="https://git.yak-wall.ts.net/api/packages/packages/generic/${name}"
-          url="${base}/${version}"
-
-          cat > manifest.plist <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>items</key>
-            <array>
-              <dict>
-                <key>assets</key>
-                <array>
-                  <dict>
-                    <key>kind</key>
-                    <string>software-package</string>
-                    <key>url</key>
-                    <string>$(xml "${url}/${name}.ipa")</string>
-                  </dict>
-                </array>
-                <key>metadata</key>
-                <dict>
-                  <key>bundle-identifier</key>
-                  <string>$(xml "${bundle_id}")</string>
-                  <key>bundle-version</key>
-                  <string>$(xml "${app_version}")</string>
-                  <key>kind</key>
-                  <string>software</string>
-                  <key>title</key>
-                  <string>$(xml "${title}")</string>
-                </dict>
-              </dict>
-            </array>
-          </dict>
-          </plist>
-          EOF
-          plutil -lint manifest.plist
-
-          request() {
-            curl --silent --show-error --output response.txt --write-out '%{http_code}' \
-              --user "chris:${TOKEN}" "$@"
-          }
-
-          if [ "${version}" = dev ]; then
-            status=$(request --request DELETE "${url}")
-            case "${status}" in
-              2*|404) ;;
-              *) echo "Removing the previous dev build failed with HTTP ${status}:" >&2; cat response.txt >&2; exit 1 ;;
-            esac
-          fi
-
-          upload() {
-            status=$(request --header 'Content-Type: application/octet-stream' --upload-file "$1" "${url}/$2")
-            case "${status}" in
-              2*) ;;
-              409) echo "$2 is already published for ${version}" >&2; exit 1 ;;
-              *) echo "Publishing $2 failed with HTTP ${status}:" >&2; cat response.txt >&2; exit 1 ;;
-            esac
-          }
-          upload signed.ipa "${name}.ipa"
-          upload manifest.plist manifest.plist
-
-          echo "Published ${title} ${app_version} (${bundle_id}) as ${version}. Install it from:"
-          echo "itms-services://?action=download-manifest&url=${url}/manifest.plist"
-        env:
-          TOKEN: ${{ secrets.PACKAGE_REGISTRY_TOKEN }}
+        uses: https://git.yak-wall.ts.net/public/actions/forgejopackage@master
+        with:
+          type: generic
+          files: ${{ steps.sign.outputs.ipa }}
+          ios-manifest: ${{ steps.sign.outputs.ipa }}
+          token: ${{ secrets.PACKAGE_REGISTRY_TOKEN }}

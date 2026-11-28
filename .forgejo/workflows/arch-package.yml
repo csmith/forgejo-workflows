@@ -43,24 +43,8 @@ jobs:
           INPUTS_PKGBUILD: ${{ inputs.pkgbuild }}
 
       - name: Publish to forgejo
-        run: |
-          shopt -s nullglob
-          files=(packages/*.pkg.tar.zst)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No packages were built" >&2
-            exit 1
-          fi
-          for file in "${files[@]}"; do
-            echo "Publishing ${file}"
-            status=$(curl --silent --show-error --output response.txt --write-out '%{http_code}' \
-              --user "chris:${TOKEN}" --header 'Content-Type: application/octet-stream' \
-              --upload-file "${file}" \
-              https://git.yak-wall.ts.net/api/packages/packages/arch/main)
-            case "${status}" in
-              2*) ;;
-              409) echo "${file} is already published" ;;
-              *) echo "Publishing ${file} failed with HTTP ${status}:" >&2; cat response.txt >&2; exit 1 ;;
-            esac
-          done
-        env:
-          TOKEN: ${{ secrets.PACKAGE_REGISTRY_TOKEN }}
+        uses: https://git.yak-wall.ts.net/public/actions/forgejopackage@master
+        with:
+          type: arch
+          files: packages/*.pkg.tar.zst
+          token: ${{ secrets.PACKAGE_REGISTRY_TOKEN }}

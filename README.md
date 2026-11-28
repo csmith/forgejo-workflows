@@ -10,7 +10,8 @@ mirrored to GitHub in my [actions](https://github.com/csmith/actions) repo.
 
 `arch-package.yml` builds the calling repository's `PKGBUILD` in an Arch Linux
 container and publishes the package(s) to the `main` group of the `packages`
-org's Arch registry. Call it on pushes to master and on version tags:
+org's Arch registry with the `forgejopackage` action, skipping any already
+published. Call it on pushes to master and on version tags:
 
 ```yaml
 name: build arch package
@@ -132,8 +133,9 @@ Signing needs these Actions secrets:
 
 Encode the files with `base64 -w0`.
 
-A `v1.2.3` tag publishes version `1.2.3`, and a push to master publishes `dev`,
-replacing the previous dev build. Each version has the signed `.ipa` and a
+Publishing uses the `forgejopackage` action. A `v1.2.3` tag publishes version
+`1.2.3`, and a push to the default branch publishes `dev`, replacing the previous
+dev build; other refs aren't published. Each version has the signed `.ipa` and a
 `manifest.plist` for installing over the air, at
 `https://git.yak-wall.ts.net/api/packages/packages/generic/<repo>/<version>/`. The job's output ends with the
 `itms-services://` link to open on the device. The manifest takes the app's

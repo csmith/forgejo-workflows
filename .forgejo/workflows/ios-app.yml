@@ -98,6 +98,18 @@ jobs:
           trap 'rm -rf "${secrets}"' EXIT
           base64 -d <<< "${P12}" > "${secrets}/distribution.p12"
           base64 -d <<< "${PROFILE}" > "${secrets}/adhoc.mobileprovision"
+          # zsign only embeds a single profile at the app root, so give each
+          # app extension a copy before signing; zsign then seals it in place.
+          extensions=$(unzip -Z1 unsigned.ipa | sed -n 's|^\(Payload/[^/]*\.app/PlugIns/[^/]*\.appex\)/Info\.plist$|\1|p')
+          if [ -n "${extensions}" ]; then
+            work=$(mktemp -d)
+            trap 'rm -rf "${secrets}" "${work}"' EXIT
+            while IFS= read -r extension; do
+              mkdir -p "${work}/${extension}"
+              cp "${secrets}/adhoc.mobileprovision" "${work}/${extension}/embedded.mobileprovision"
+            done <<< "${extensions}"
+            (cd "${work}" && zip -qr "${GITHUB_WORKSPACE}/unsigned.ipa" Payload)
+          fi
           zsign -k "${secrets}/distribution.p12" -p "${CERT_PASSWORD}" \
             -m "${secrets}/adhoc.mobileprovision" -o "${ipa}" unsigned.ipa
           echo "ipa=${ipa}" >> "${GITHUB_OUTPUT}"

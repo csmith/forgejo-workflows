@@ -133,6 +133,9 @@ Signing needs these Actions secrets:
 
 Encode the files with `base64 -w0`.
 
+The profile is embedded in the app and in each of its app extensions, so it
+must cover the extensions' bundle IDs too (e.g. with a wildcard app ID).
+
 Publishing uses the `forgejopackage` action. A `v1.2.3` tag publishes version
 `1.2.3`, and a push to the default branch publishes `dev`, replacing the previous
 dev build; other refs aren't published. Each version has the signed `.ipa` and a

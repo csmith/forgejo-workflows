@@ -136,6 +136,13 @@ Encode the files with `base64 -w0`.
 The profile is embedded in the app and in each of its app extensions, so it
 must cover the extensions' bundle IDs too (e.g. with a wildcard app ID).
 
+The app and its extensions are each signed with their own bundle ID rather than
+the profile's wildcard, and the build fails before publishing if the signed IPA
+doesn't match. New keychain items go in the target's own access group.
+Extensions can also use their app's group, so what the app saves is shared with
+them, but the app can't see what an extension saves. Every target can still use
+the `<prefix>.*` group, where builds signed with the wildcard kept their items.
+
 Publishing uses the `forgejopackage` action. A `v1.2.3` tag publishes version
 `1.2.3`, and a push to the default branch publishes `dev`, replacing the previous
 dev build; other refs aren't published. Each version has the signed `.ipa` and a

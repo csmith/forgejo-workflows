@@ -93,25 +93,106 @@ jobs:
       - name: Sign IPA
         id: sign
         run: |
+          set -euo pipefail
           ipa="${GITHUB_REPOSITORY#*/}.ipa"
           secrets=$(mktemp -d)
-          trap 'rm -rf "${secrets}"' EXIT
+          work=$(mktemp -d)
+          trap 'rm -rf "${secrets}" "${work}"' EXIT
           base64 -d <<< "${P12}" > "${secrets}/distribution.p12"
           base64 -d <<< "${PROFILE}" > "${secrets}/adhoc.mobileprovision"
-          # zsign only embeds a single profile at the app root, so give each
-          # app extension a copy before signing; zsign then seals it in place.
-          extensions=$(unzip -Z1 unsigned.ipa | sed -n 's|^\(Payload/[^/]*\.app/PlugIns/[^/]*\.appex\)/Info\.plist$|\1|p')
-          if [ -n "${extensions}" ]; then
-            work=$(mktemp -d)
-            trap 'rm -rf "${secrets}" "${work}"' EXIT
-            while IFS= read -r extension; do
-              mkdir -p "${work}/${extension}"
-              cp "${secrets}/adhoc.mobileprovision" "${work}/${extension}/embedded.mobileprovision"
-            done <<< "${extensions}"
-            (cd "${work}" && zip -qr "${GITHUB_WORKSPACE}/unsigned.ipa" Payload)
+          openssl smime -verify -noverify -inform der \
+            -in "${secrets}/adhoc.mobileprovision" -out "${secrets}/profile.plist"
+          profile_id=$(plutil -extract Entitlements.application-identifier raw -o - "${secrets}/profile.plist")
+          team=$(plutil -extract TeamIdentifier.0 raw -o - "${secrets}/profile.plist")
+          prefix=${profile_id%%.*}
+
+          bundle_value() {
+            plutil -extract "$2" raw -o - "$1/Info.plist"
+          }
+
+          # Prints the entitlements for the app or extension with the first
+          # bundle ID given. An extension is also given its app's bundle ID, to
+          # share the app's keychain items.
+          entitlements() {
+            local id group
+            for id in "$@"; do
+              if ! [[ "${id}" =~ ^[A-Za-z0-9.-]+$ ]]; then
+                echo "Invalid bundle ID: ${id}" >&2
+                return 1
+              fi
+            done
+            # The profile's ID is unquoted to match its wildcard.
+            if [[ "${prefix}.$1" != ${profile_id} ]]; then
+              echo "The profile for ${profile_id} doesn't cover $1" >&2
+              return 1
+            fi
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+            echo '<plist version="1.0"><dict>'
+            echo "<key>application-identifier</key><string>${prefix}.$1</string>"
+            echo "<key>com.apple.developer.team-identifier</key><string>${team}</string>"
+            echo '<key>get-task-allow</key><false/>'
+            echo '<key>keychain-access-groups</key><array>'
+            # New items go in the first group. Builds signed with the profile's
+            # own entitlements put theirs in a group literally named "<prefix>.*",
+            # so it's last to keep those items readable.
+            for group in "$@" '*'; do
+              echo "<string>${prefix}.${group}</string>"
+            done
+            echo '</array></dict></plist>'
+          }
+
+          sign() {
+            zsign -k "${secrets}/distribution.p12" -p "${CERT_PASSWORD}" \
+              -m "${secrets}/adhoc.mobileprovision" -e "$2" "$1"
+          }
+
+          shopt -s nullglob
+          mkdir "${work}/ipa" "${work}/signed"
+          unzip -q unsigned.ipa -d "${work}/ipa"
+          cd "${work}"
+          apps=(ipa/Payload/*.app)
+          app=${apps[0]}
+          app_id=$(bundle_value "${app}" CFBundleIdentifier)
+          entitlements "${app_id}" > app.plist
+          extensions=("${app}"/PlugIns/*.appex)
+          for extension in "${extensions[@]}"; do
+            extension_id=$(bundle_value "${extension}" CFBundleIdentifier)
+            entitlements "${extension_id}" "${app_id}" > extension.plist
+            sign "${extension}" extension.plist
+          done
+          # zsign gives everything it signs in one run the same entitlements, so
+          # sign the app with its extensions out of the way. That run caches
+          # what there is to sign in .zsign_cache, so the second run leaves the
+          # restored extensions alone, and seals them as they are because the
+          # app's CodeResources is gone.
+          if [ ${#extensions[@]} -gt 0 ]; then
+            mv "${app}/PlugIns" PlugIns
+            sign "${app}" app.plist
+            mv PlugIns "${app}/PlugIns"
+            rm "${app}/_CodeSignature/CodeResources"
           fi
-          zsign -k "${secrets}/distribution.p12" -p "${CERT_PASSWORD}" \
-            -m "${secrets}/adhoc.mobileprovision" -o "${ipa}" unsigned.ipa
+          sign "${app}" app.plist
+          (cd ipa && zip -qr "${GITHUB_WORKSPACE}/${ipa}" Payload)
+
+          # Check what was really signed, in the IPA that will be published.
+          unzip -q "${GITHUB_WORKSPACE}/${ipa}" -d signed
+          find signed -type d \( -name '*.app' -o -name '*.appex' \) > bundles
+          while IFS= read -r bundle; do
+            id=$(bundle_value "${bundle}" CFBundleIdentifier)
+            ids=("${id}")
+            if [ "${id}" != "${app_id}" ]; then
+              ids+=("${app_id}")
+            fi
+            entitlements "${ids[@]}" > expected.plist
+            rm -rf .zsign_debug
+            zsign -d "${bundle}/$(bundle_value "${bundle}" CFBundleExecutable)" > /dev/null
+            if ! cmp expected.plist .zsign_debug/Entitlements.plist; then
+              echo "${bundle} isn't signed as ${prefix}.${id}" >&2
+              exit 1
+            fi
+            echo "${bundle#signed/} is signed as ${prefix}.${id}"
+          done < bundles
           echo "ipa=${ipa}" >> "${GITHUB_OUTPUT}"
         env:
           P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
